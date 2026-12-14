@@ -1,6 +1,0 @@
-outs:
-- md5: 27ecac6d1f08f88bda0161e06b9af76f
-  size: 29649
-  isexec: true
-  hash: md5
-  path: churn.csv

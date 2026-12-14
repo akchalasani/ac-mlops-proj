@@ -1,0 +1,45 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python src/prepare.py
+    deps:
+    - path: src/prepare.py
+      hash: md5
+      md5: bef0fd7f92ae4d35301993062da34d14
+      size: 121
+      isexec: true
+    outs:
+    - path: data/churn.csv
+      hash: md5
+      md5: aebeacacff3467b79620319db214d041
+      size: 44444
+      isexec: true
+  train:
+    cmd: python src/train.py
+    deps:
+    - path: data/churn.csv
+      hash: md5
+      md5: aebeacacff3467b79620319db214d041
+      size: 44444
+      isexec: true
+    - path: src/train.py
+      hash: md5
+      md5: ec30d6c5d9aff052f5f1f77199950b80
+      size: 1867
+      isexec: true
+    params:
+      params.yaml:
+        train:
+          n_estimators: 50
+          max_depth: 3
+    outs:
+    - path: metrics.json
+      hash: md5
+      md5: ee733b57b742286a2a52f2d6b17c0113
+      size: 19
+      isexec: true
+    - path: models/model.joblib
+      hash: md5
+      md5: 361ff60941665090b975ef8c72d77516
+      size: 110009
+      isexec: true
