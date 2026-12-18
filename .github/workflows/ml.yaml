@@ -1,0 +1,70 @@
+# pipeline, in the GitHub Actions format.
+name: ml-pipeline
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# It has two jobs. 
+
+# The first, validate and train, installs the libraries, runs the tests, trains the model, 
+    # and then runs a quality gate script, which fails if the F one score is below the minimum. 
+jobs:
+    validate-and-train:
+        runs-on: ubuntu-latest
+        steps:
+        - uses: actions/checkout@v4
+        # Same Python as the Dockerfile and the local venv.
+        - uses: actions/setup-python@v5
+          with:
+            python-version: "3.12"
+            cache: pip
+        - name: Install libraries
+          run: pip install -r requirements.txt
+        - name: Unit and data tests
+          run: pytest -q
+        # data/churn.csv is tracked by DVC, not git, so recreate it before training.
+        - name: Prepare data
+          run: python src/prepare.py
+        - name: Train and evaluate
+          run: python src/train.py
+        - name: Quality gate
+          run: python src/gate.py --candidate metrics.json --min-f1 0.35
+        # The model is not in git either, so hand it to the next job.
+        - name: Save trained model
+          uses: actions/upload-artifact@v4
+          with:
+            name: model
+            path: models/model.joblib
+
+# The second job, build and deploy, needs the first job to succeed, and runs only on the main branch. 
+    # It builds an image, tagged with the commit identifier, pushes it, and updates the manifest.    
+    build-and-deploy:
+        needs: validate-and-train
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        steps:
+        - uses: actions/checkout@v4
+        # The Dockerfile copies models/model.joblib, trained and gated in the first job.
+        - name: Get trained model
+          uses: actions/download-artifact@v4
+          with:
+            name: model
+            path: models
+
+        - name: Log in to GitHub Container Registry
+          uses: docker/login-action@v3
+          with: 
+            registry: ghcr.io
+            username: ${{ github.actor }}
+            password: ${{ secrets.GITHUB_TOKEN }}
+
+        - name: Build and push image
+          run: |
+            docker build -t ghcr.io/akchalasani/churn-api:${{ github.sha }} .
+            docker push ghcr.io/akchalasani/churn-api:${{ github.sha }}
+        - name: Update the deployment manifest
+          run: bash scripts/set-image.sh ${{ github.sha }}

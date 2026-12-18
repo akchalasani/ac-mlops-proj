@@ -1,0 +1,39 @@
+# deployment of model service
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: churn-api 
+spec:
+  # Three replicas, so that one failure never takes the service down.
+  # replicas: 3     # the HPA now controls the pod count. 
+  # With replicas in the file, every kubectl apply resets the count to 3, 
+    # even if the HPA had scaled up to 12 under load. 
+    # The HPA's minReplicas: 3 already guarantees at least 3.
+  selector:
+    matchLabels:
+      app: churn-api 
+  template:
+    metadata:
+      labels:
+        app: churn-api 
+    # container uses our image, tagged with a version.
+    spec:
+      containers:
+      - name: api
+        image: ghcr.io/akchalasani/churn-api:1
+        ports:
+        - containerPort: 8000
+        # readiness probe calls the health endpoint, 
+          # so traffic only reaches pods that have loaded the model.
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+        # resource requests and limits tell Kubernetes how much memory and processor the service needs. 
+          # If you update the image tag, Kubernetes performs a rolling update, with no downtime.
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            memory: 1Gi

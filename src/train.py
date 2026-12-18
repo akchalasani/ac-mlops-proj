@@ -38,8 +38,12 @@ df = pd.read_csv("data/churn.csv")
 X, y = df.drop(columns="churn"), df["churn"]
 Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.25, random_state=0)
 
-model = RandomForestClassifier(**params, random_state=0).fit(Xtr, ytr)
-accuracy = accuracy_score(yte, model.predict(Xte))
+#model = RandomForestClassifier(**params, random_state=0).fit(Xtr, ytr)
+model = RandomForestClassifier(**params, class_weight="balanced", 
+                               random_state=0).fit(Xtr, ytr)
+pred = model.predict(Xte)
+accuracy = accuracy_score(yte, pred)
 joblib.dump(model, "models/model.joblib")
-json.dump({"accuracy": round(accuracy, 3)}, open("metrics.json", "w"))
+json.dump({"accuracy": round(accuracy, 3), "f1": round(f1_score(yte, pred), 3)},
+          open("metrics.json", "w"))
 print("accuracy", round(accuracy, 3))

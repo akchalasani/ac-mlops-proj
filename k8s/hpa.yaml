@@ -1,0 +1,27 @@
+# Traffic changes, so the number of pods should too. 
+apiVersion: autoscaling/v2 
+kind: HorizontalPodAutoscaler
+metadata: 
+  name: churn-api 
+spec:
+  scaleTargetRef: 
+    apiVersion: apps/v1 
+    kind: Deployment 
+    name: churn-api 
+  # It keeps at least three pods, and at most twelve.  
+  minReplicas: 3
+  maxReplicas: 12
+
+  # This autoscaler watches the average processor use of the pods.
+
+  # For models, you may also scale on request latency, or on the length of a queue, 
+    # instead of processor use, if those reflect the real load better.
+  metrics:
+  - type: Resource 
+    resource:
+      name: cpu 
+      target:
+        type: Utilization
+        # When the average goes above sixty percent, it adds pods. When traffic falls, it removes them.
+        averageUtilization: 60
+

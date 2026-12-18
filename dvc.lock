@@ -24,22 +24,22 @@ stages:
       isexec: true
     - path: src/train.py
       hash: md5
-      md5: ec30d6c5d9aff052f5f1f77199950b80
-      size: 1867
+      md5: 4862453d67aa24e623f2c1c51973e2a3
+      size: 2059
       isexec: true
     params:
       params.yaml:
         train:
           n_estimators: 50
-          max_depth: 3
+          max_depth: 8
     outs:
     - path: metrics.json
       hash: md5
-      md5: ee733b57b742286a2a52f2d6b17c0113
-      size: 19
+      md5: f49f36138c1ec43c70214faf6f3102ca
+      size: 32
       isexec: true
     - path: models/model.joblib
       hash: md5
-      md5: 361ff60941665090b975ef8c72d77516
-      size: 110009
+      md5: a5c90ae522ef3d10ba61d1fb3ac62c68
+      size: 1478761
       isexec: true

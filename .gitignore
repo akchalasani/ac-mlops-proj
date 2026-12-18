@@ -1,0 +1,11 @@
+# MLflow experiment tracking (changes every run)
+mlflow.db
+mlruns/
+
+# Python generated files
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated model artifacts (data/ and models/ are handled by DVC)
+churn.onnx
