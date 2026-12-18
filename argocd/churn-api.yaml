@@ -1,0 +1,20 @@
+# Argo CD watches the k8s/ folder on main and keeps the cluster matching it.
+# Apply once with: kubectl apply -f argocd/churn-api.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: churn-api
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/akchalasani/ac-mlops-proj.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true     # delete resources that were removed from k8s/
+      selfHeal: true  # undo manual kubectl changes, so git stays the source of truth
