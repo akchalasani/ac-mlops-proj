@@ -15,9 +15,10 @@ prep = ColumnTransformer([
 ])
 pipe = Pipeline([("prep", prep), ("model", LogisticRegression(max_iter=500))])
 pipe.fit(X, y)
-joblib.dump(pipe, "model.joblib")
+# Saved apart from models/model.joblib, which is the DVC-trained model the API serves.
+joblib.dump(pipe, "models/pipeline.joblib")
 
-loaded = joblib.load("model.joblib")
+loaded = joblib.load("models/pipeline.joblib")
 new_customer = pd.DataFrame([{"tenure": 3, "charges": 95.0, "calls": 4, "contract": 0}])
 
 print("churn probability:", round(loaded.predict_proba(new_customer) [0][1], 2))

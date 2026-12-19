@@ -1,0 +1,6 @@
+# Send Docker only what the Dockerfile copies; everything else (mlruns, data, .git...) stays out.
+*
+!requirements-serve.txt
+!src/app.py
+!src/churn.py
+!models/model.joblib

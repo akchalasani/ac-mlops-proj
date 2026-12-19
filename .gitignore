@@ -9,3 +9,5 @@ __pycache__/
 
 # Generated model artifacts (data/ and models/ are handled by DVC)
 churn.onnx
+/model.joblib
+models/pipeline.joblib

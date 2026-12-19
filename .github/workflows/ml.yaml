@@ -64,7 +64,7 @@ jobs:
 
         - name: Build and push image
           run: |
-            docker build -t ghcr.io/akchalasani/churn-api:${{ github.sha }} .
+            docker build --build-arg MODEL_VERSION=${{ github.sha }} -t ghcr.io/akchalasani/churn-api:${{ github.sha }} .
             docker push ghcr.io/akchalasani/churn-api:${{ github.sha }}
         - name: Update the deployment manifest
           run: bash scripts/set-image.sh ${{ github.sha }}
