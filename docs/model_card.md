@@ -1,6 +1,9 @@
 <!--
 A model card
 The simplest governance tool is a model card, a short document stored with the model. It states the intended use, and, just as important, what the model must not be used for. It records the training data version. It lists the performance numbers, and the known limits, such as the weaker recall we found for long term customers. And it names an owner, and a review date. If you keep it in Git, and update it with each version, you always know what a model is, and who is responsible.
+
+Security risks for ML
+Machine learning adds its own security risks. Data poisoning, where an attacker slips bad examples into training data. Model theft, where repeated queries are used to copy a model. Adversarial inputs, carefully crafted to fool a model. Unsafe model files, since loading an untrusted pickle can run code. And supply chain risks, in libraries and pre trained models. Defences are familiar. Validate data sources, rate limit the API, scan dependencies, use safe formats, sign your artifacts, and keep an audit log.
 -->
 # Model card: churn-model v2
 
@@ -25,9 +28,9 @@ stayed anyway. Its scores are good for **ranking**, but are **not** true probabi
 | **Model type** | Random forest classifier (scikit-learn `RandomForestClassifier`) |
 | **Hyperparameters** | `n_estimators=50`, `max_depth=8`, `class_weight="balanced"`, `random_state=0` (from [params.yaml](../params.yaml) and [src/train.py](../src/train.py)) |
 | **Framework** | scikit-learn 1.10.0, Python 3.12. The serving image pins the same scikit-learn version, because models don't reliably load across versions |
-| **Inputs** | 4 numeric features per customer: `tenure`, `charges`, `calls`, `contract` (see [Training data](#3-training-and-evaluation-data)) |
+| **Inputs** | 4 numeric features per customer: `tenure`, `charges`, `calls`, `contract` (see [Training data](#3-training-and-evaluation-data)). The API **validates** them: `tenure` 1 to 71, `charges` 20 to 140, `calls` 0 to 20, `contract` 0, 1 or 2; anything else, and any unknown field, is refused with HTTP 422 |
 | **Output** | `churn_probability`: a score from 0 to 1, rounded to 3 decimals. A customer counts as **flagged** when the score is ≥ 0.5 |
-| **Served by** | `POST /predict` in [src/app.py](../src/app.py). Each response includes `model_version`, the git commit the image was built from |
+| **Served by** | `POST /predict` in [src/app.py](../src/app.py). Each response includes `model_version`, the git commit the image was built from. Live metrics at `GET /metrics` (Prometheus format) |
 
 ### Versions
 
@@ -57,7 +60,9 @@ decision**; the model only orders the call list.
 - **reading the score as a real probability** (e.g. "this customer has an 80% chance of
   leaving"). The scores are inflated; see [Calibration](#55-calibration-scores-are-not-probabilities);
 - customers outside the training range (e.g. tenure above 71 months), or new kinds of
-  contract.
+  contract. **The API enforces this**: such requests get an error (HTTP 422), not a score.
+  One exception: `calls` is accepted up to 20, although training data only went up to 6, because
+  higher counts are realistic. Scores for customers with more than 6 calls are less reliable.
 
 ---
 
@@ -253,7 +258,12 @@ Monitor ROC AUC (or both), not F1 alone.
 | Feature drift | KS p < 0.01 **and** PSI > 0.1 on any feature | investigate | [experiments/drift.py](../experiments/drift.py) |
 | Large drift in `charges` | PSI > 0.25 | **retrain** on recent data | [experiments/drift.py](../experiments/drift.py) |
 | Ranking quality | ROC AUC < 0.70 on a week of labelled outcomes (normal weeks: 0.73 to 0.78) | **retrain**, and review this card | weekly report (simulated in [experiments/weekly.py](../experiments/weekly.py)) |
-| Service health | p99 latency, prediction counts | investigate | Prometheus metrics (prototype in [experiments/metrics.py](../experiments/metrics.py)) |
+| Service health | p99 of `churn_prediction_seconds`; `churn_predictions_total` | investigate | **live** on the API's `/metrics` endpoint |
+| Score distribution | share of predictions `flagged` (score ≥ 0.5) moves far from the ~31% seen on the hold-out set; or the `churn_score` histogram shifts | investigate: customers or the model may have changed | **live** on `/metrics` |
+
+> The API **exposes** these metrics, but no Prometheus server **collects** them yet, so there is
+> no history or alerting. Deploying Prometheus (e.g. the kube-prometheus-stack Helm chart) is the
+> next step.
 
 > The weekly report in `experiments/weekly.py` alerts on **accuracy < 0.80**, a threshold
 > designed for an unbalanced model. This model's accuracy is 0.74 even on normal data, so that
@@ -268,6 +278,7 @@ Monitor ROC AUC (or both), not F1 alone.
 | v1 | 2026-12-17 | Random forest, no class balancing | accuracy 0.863, **F1 0.237**: failed the F1 ≥ 0.35 gate, never deployed |
 | **v2** | 2026-12-17 | Added `class_weight="balanced"` | accuracy 0.741, **F1 0.416**, recall 0.670, precision 0.301, ROC AUC 0.778 |
 | v2 | 2026-12-20 | This card rewritten with measured numbers; no change to the model | — |
+| v2 | 2026-12-20 | API: input validation (out-of-range requests refused with 422) and Prometheus `/metrics`; no change to the model | unchanged |
 
 ## How these numbers were produced
 

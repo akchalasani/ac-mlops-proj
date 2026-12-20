@@ -80,11 +80,11 @@ ac-mlops-proj/
 │   ├── prepare.py           DVC stage 1: writes data/churn.csv
 │   ├── train.py             DVC stage 2: trains the model → models/model.joblib + metrics.json
 │   ├── gate.py              Quality gate: fails if the model's F1 is below a minimum
-│   └── app.py               FastAPI prediction service (/health, /predict)
+│   └── app.py               FastAPI prediction service (/health, /predict, /metrics)
 │
 ├── experiments/             Learning and analysis scripts (not part of the pipeline), see §12
 │
-├── tests/                   pytest tests for the data and model (conftest.py holds the fixtures)
+├── tests/                   pytest tests for the data, model and API (conftest.py holds the fixtures)
 │
 ├── data/                    churn.csv, managed by DVC, not committed to git
 ├── models/                  model.joblib, managed by DVC, not committed to git
@@ -284,6 +284,10 @@ The tests are:
 |---|---|
 | `tests/test_data.py` | no missing values; all charges are positive; churn rate is plausible (10% to 60%) |
 | `tests/test_model.py` | the model beats a "predict the most common answer" baseline on F1 by at least 0.2; more support calls never *lowers* churn risk; predictions are valid probabilities |
+| `tests/test_api.py` | the API through FastAPI's `TestClient`: `/health` works; `/predict` returns a score and the version; out-of-range, wrongly typed, missing and unknown fields are refused with 422; `/metrics` counts every prediction |
+
+There are 18 tests in total. The API tests don't need a trained model: they build a small one in a
+temporary folder and point `MODEL_PATH` at it, because CI runs the tests **before** training.
 
 Set `INJECT_BAD_DATA=1` to see a data test fail on purpose:
 
@@ -321,6 +325,7 @@ Then open <http://localhost:8000/docs>, an interactive page where you can try ev
 |---|---|---|
 | `/health` | GET | Returns `{"status": "ok"}`; Kubernetes uses it to know a pod is ready |
 | `/predict` | POST | Returns the churn probability for one customer |
+| `/metrics` | GET | Live counters and histograms in Prometheus format (see below) |
 | `/` | GET | Redirects to `/docs` |
 
 **Example request:**
@@ -337,12 +342,39 @@ curl -X POST http://localhost:8000/predict \
 
 **Input fields:**
 
-| Field | Type | Meaning |
+| Field | Type | Allowed values | Meaning |
+|---|---|---|---|
+| `tenure` | int | 1 to 71 | months as a customer |
+| `charges` | float | 20 to 140 | monthly bill |
+| `calls` | int | 0 to 20 | support calls made (training data only went up to 6, so higher counts are less reliable) |
+| `contract` | int | 0, 1 or 2 | contract type; higher means a longer commitment, which churns less |
+
+The allowed values match the data the model was trained on. Anything else, a missing field or an
+unknown (e.g. misspelt) field gets **HTTP 422** with a message naming each problem, instead of a
+score the model can't back up:
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"tenure": -50, "charges": 95.0, "calls": 4, "contract": 7}'
+```
+
+```
+HTTP 422
+  tenure   -> Input should be greater than or equal to 1
+  contract -> Input should be 0, 1 or 2
+```
+
+**Metrics** at <http://localhost:8000/metrics>, for Prometheus:
+
+| Metric | Type | What it tells you |
 |---|---|---|
-| `tenure` | int | months as a customer (1 to 71) |
-| `charges` | float | monthly bill |
-| `calls` | int | support calls made |
-| `contract` | int | contract type: 0, 1 or 2 (higher means a longer commitment, which churns less) |
+| `churn_predictions_total{outcome="flagged"/"not_flagged"}` | counter | how many predictions, and how many scored ≥ 0.5 |
+| `churn_prediction_seconds` | histogram | how long each prediction took (for p50/p99 latency) |
+| `churn_score` | histogram | the spread of scores; if it moves, the customers (or the model) have changed |
+
+Each pod counts its own requests, and counts restart from zero when a pod restarts. A Prometheus
+server adds them up and keeps the history (not installed yet; see §14).
 
 **Settings** (environment variables):
 
@@ -493,6 +525,9 @@ kubectl port-forward svc/churn-api 8000:80
 Then, in another terminal, use the same `curl` as in §7, or open <http://localhost:8000/docs>.
 `model_version` shows the commit ID of the code that's running.
 
+To see one pod's live metrics: `curl -s http://localhost:8000/metrics | grep ^churn_`. The
+Service sends each request to any pod, so repeated calls may show different pods' counts.
+
 ### The Argo CD web UI (optional)
 
 ```bash
@@ -563,7 +598,7 @@ Each adds `src/` to Python's import path at the top, so `from churn import make_
 | `latency.py` | prediction latency: median and 99th percentile in milliseconds |
 | `strategies.py` | release strategies: **shadow**, **canary** (10% of traffic) and **A/B testing**, and why a small A/B group can mislead |
 | **Monitoring** | |
-| `metrics.py` | **Prometheus** metrics: a counter of predictions and a latency histogram |
+| `metrics.py` | **Prometheus** metrics: a counter of predictions and a latency histogram (now built into the API's `/metrics`) |
 | `drift.py` | **data drift** detection: flags a feature only when the **KS test** (p < 0.01) *and* **PSI** (> 0.1) agree |
 | `ks_explained.py` | a closer look at the KS test: what it measures, why p-values shrink with sample size, false alarms, and tied values |
 | `weekly.py` | a simulated weekly report: accuracy slips as the world changes, and an alert fires from week 5 |
@@ -596,6 +631,7 @@ Each adds `src/` to Python's import path at the top, so `from churn import make_
 | `services "churn-api" not found` | your change isn't on GitHub yet, or Argo CD hasn't synced | check `git status` says you're not "ahead"; watch Actions; wait ~3 min |
 | `kubectl get hpa` shows `<unknown>/60%` | metrics-server isn't installed | see §10, step 2 |
 | Docker Desktop Kubernetes: `failed to init node with kubeadm` | WSL kernel too old (cgroup v1) | quit Docker Desktop; in admin PowerShell: `wsl --update` then `wsl --shutdown`; restart Docker; `docker info --format "{{.CgroupVersion}}"` should print `2` |
+| `/predict` returns **422 Unprocessable Entity** | an input is out of range, the wrong type, missing, or misspelt | read the `detail` in the response: it names each field and the rule broken (see §7) |
 | `kubectl` shows an HTML login page / "Authentication required" | no cluster context set, so it fell back to `localhost:8080` | `kubectl config use-context docker-desktop` |
 
 ---
@@ -612,8 +648,11 @@ Each adds `src/` to Python's import path at the top, so `from churn import make_
   "Run workflow" button.
 - **The Airflow DAG is an outline.** [dags/retrain_dag.py](dags/retrain_dag.py) has empty tasks
   and nothing runs it. GitHub Actions handles retraining.
+- **Metrics are exposed but not collected.** The API serves `/metrics`, but no Prometheus server
+  scrapes it yet, so there's no history, dashboard or alerting. Next step: install
+  kube-prometheus-stack (Prometheus + Grafana) and add a `ServiceMonitor` for `churn-api`.
 - **Tests check their own model,** not the shipped one. The quality gate covers the shipped
-  model's F1; a FastAPI `TestClient` test of `/predict` would cover the API.
+  model's F1; the API tests use a small stand-in model.
 - **No liveness probe.** Kubernetes won't restart a pod that hangs (it only stops sending it
   traffic).
 - **GitHub Actions versions.** The workflow uses `@v4` of the checkout and artifact actions.
