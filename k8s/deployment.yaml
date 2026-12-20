@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
       - name: api
-        image: ghcr.io/akchalasani/churn-api:888dc5d7c5f534981e1af59acb32e851dc7eec4c
+        image: ghcr.io/akchalasani/churn-api:992ec971d0f23fa67dda01eb3ef82efbdbc1b12d
         ports:
         - containerPort: 8000
         # readiness probe calls the health endpoint, 
