@@ -1,6 +1,8 @@
 import time 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))  # so `import churn` finds src/churn.py
 from churn import make_data
 
 df = make_data(3000, seed=1)
