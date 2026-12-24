@@ -92,7 +92,11 @@ ac-mlops-proj/
 ├── k8s/                     Kubernetes manifests (Argo CD deploys everything in here)
 │   ├── deployment.yaml      Runs the API pods; image tag is updated by the pipeline
 │   ├── service.yaml         Stable in-cluster address: http://churn-api (port 80)
-│   └── hpa.yaml             Autoscaler: 3 to 12 pods, targets 60% CPU
+│   ├── hpa.yaml             Autoscaler: 3 to 12 pods, targets 60% CPU
+│   └── servicemonitor.yaml  Tells Prometheus to scrape /metrics on every pod (see §10)
+│
+├── monitoring/
+│   └── values.yaml          Settings for the Prometheus + Grafana Helm chart
 │
 ├── argocd/
 │   └── churn-api.yaml       Tells Argo CD to keep the cluster in sync with k8s/ on main
@@ -537,6 +541,37 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.pas
 
 Open <https://localhost:8443>, accept the certificate warning, and log in as `admin` with that
 password.
+
+### Monitoring with Prometheus and Grafana (optional)
+
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
+runs Prometheus, Grafana and Alertmanager in the `monitoring` namespace. It's installed once
+with Helm, not by Argo CD:
+
+```bash
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+  -n monitoring --create-namespace -f monitoring/values.yaml
+```
+
+Install it before Argo CD syncs `k8s/servicemonitor.yaml`, because the chart adds the
+`ServiceMonitor` resource type. The ServiceMonitor finds the churn-api Service by its
+`app: churn-api` label and scrapes `/metrics` on every pod behind it every 15 seconds.
+
+```bash
+# Prometheus: Status → Targets should list churn-api with 3 targets up
+kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090
+# Grafana: log in as admin with this password
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+kubectl -n monitoring get secret monitoring-grafana -o jsonpath="{.data.admin-password}" | base64 -d; echo
+```
+
+Try these queries in Prometheus or in Grafana's Explore view (data source: Prometheus):
+
+```promql
+sum by (outcome) (rate(churn_predictions_total[5m]))                    # predictions per second
+histogram_quantile(0.95, sum by (le) (rate(churn_prediction_seconds_bucket[5m])))  # p95 latency
+```
 
 ### Rolling back
 

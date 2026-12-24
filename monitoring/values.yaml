@@ -1,0 +1,29 @@
+# Values for the kube-prometheus-stack Helm chart (Prometheus, Grafana, Alertmanager).
+# Install or upgrade:
+#   helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f monitoring/values.yaml
+
+prometheus:
+  prometheusSpec:
+    # By default Prometheus only picks up ServiceMonitors labelled release=monitoring.
+    # Turn that off so it finds every ServiceMonitor, such as k8s/servicemonitor.yaml.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 7d
+
+# Docker Desktop's node does not share its root mount, so node-exporter cannot mount it.
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false
+
+# Docker Desktop does not expose these control-plane parts to scraping;
+# left on, their targets are always down and fire alerts.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
